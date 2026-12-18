@@ -94,6 +94,9 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: APP_VERSION=${{ github.sha }}
+          # O estágio final roda "apt-get upgrade": sem cache, ele sempre pega os
+          # patches de segurança mais novos. O estágio do pip continua em cache.
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -121,14 +124,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # As camadas vêm do cache do passo 1, então este build é quase instantâneo.
+      # Publica a MESMA imagem que o Trivy escaneou (já está no Docker do runner),
+      # sem construir de novo: o que foi verificado é o que vai para o registry.
       - name: Publicar imagem no GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: APP_VERSION=${{ github.sha }}
-          cache-from: type=gha
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          echo "$TAGS" | while read -r tag; do
+            docker push "$tag"
+          done
