@@ -118,6 +118,12 @@ Decisões de projeto que valem destacar:
 | `latest` | Último build da `main` |
 | `sha-<commit>` | Todo build publicado, rastreável até o commit |
 
+## Reutilizar em outros projetos
+
+Quer levar este pipeline para o seu projeto? O [Playbook de reaproveitamento](docs/PLAYBOOK.md)
+explica por que adotar, três formas de reaproveitar, o que adaptar por linguagem, as
+configurações do GitHub que não vêm na cópia e um checklist de adoção.
+
 ## Governança do repositório
 
 - **Branch protection na `main`:** push direto bloqueado. Toda mudança entra por pull request,
