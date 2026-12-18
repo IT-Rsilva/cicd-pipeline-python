@@ -1,6 +1,14 @@
 name: CD
 
 on:
+  # Disparo automático: quando o CI termina. O job "resolve" só segue se o CI
+  # passou num push na main (PRs e falhas não fazem deploy). O workflow_run
+  # sempre roda a versão deste arquivo que está na main, nunca a de um PR.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
   # Disparo manual: deploy de qualquer imagem já publicada (também serve de rollback).
   workflow_dispatch:
     inputs:
@@ -22,10 +30,15 @@ concurrency:
 jobs:
   resolve:
     name: Definir a imagem
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.image.outputs.tag }}
       version: ${{ steps.image.outputs.version }}
+      commit: ${{ steps.image.outputs.commit }}
     steps:
       # A entrada do usuário passa por variável de ambiente (nunca interpolada
       # direto no script) e é validada antes de ser usada.
@@ -33,8 +46,10 @@ jobs:
         id: image
         env:
           INPUT_TAG: ${{ inputs.image_tag }}
-          COMMIT_SHA: ${{ github.sha }}
+          # No disparo automático, o commit é o que o CI testou e publicou.
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
+          echo "commit=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
           if [[ -z "$INPUT_TAG" ]]; then
             echo "tag=sha-${COMMIT_SHA:0:7}" >> "$GITHUB_OUTPUT"
             echo "version=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
@@ -55,6 +70,8 @@ jobs:
       url: http://192.168.56.10:8001
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
       - name: Deploy
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
@@ -71,6 +88,8 @@ jobs:
       url: http://192.168.56.10:8000
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
       - name: Deploy
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
