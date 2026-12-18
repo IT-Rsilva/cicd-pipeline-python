@@ -30,6 +30,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     APP_VERSION=${APP_VERSION}
 
+# A imagem base pode estar atrasada em relação aos patches de segurança do
+# Debian. Atualizar aqui garante as correções já publicadas (libc, openssl...).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 # Usuário sem privilégios: se a aplicação for comprometida, o invasor
 # não tem acesso de root dentro do container.
 RUN groupadd --system --gid 10001 app \
