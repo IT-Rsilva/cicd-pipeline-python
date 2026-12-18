@@ -1,0 +1,144 @@
+---
+# acl: permite ao Ansible executar tarefas como o usuário do runner.
+- name: Instalar o pacote acl
+  ansible.builtin.apt:
+    name: acl
+    state: present
+
+# Usuário próprio, sem senha e sem sudo. Fica no grupo docker porque o deploy
+# precisa rodar containers.
+- name: Criar o usuário do runner
+  ansible.builtin.user:
+    name: "{{ runner_user }}"
+    system: true
+    shell: /bin/bash
+    create_home: true
+    groups: docker
+    append: true
+
+- name: Criar a pasta do runner
+  ansible.builtin.file:
+    path: "{{ runner_dir }}"
+    state: directory
+    owner: "{{ runner_user }}"
+    group: "{{ runner_user }}"
+    mode: "0750"
+
+- name: Verificar se o runner já está instalado
+  ansible.builtin.stat:
+    path: "{{ runner_dir }}/config.sh"
+  register: runner_installed
+
+# O runner se atualiza sozinho depois de instalado; por isso o download só
+# acontece na primeira vez.
+- name: Baixar e extrair o runner
+  when: not runner_installed.stat.exists
+  block:
+    - name: Baixar o runner (versão e checksum fixados)
+      ansible.builtin.get_url:
+        url: "https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-x64-{{ runner_version }}.tar.gz"
+        dest: "/tmp/actions-runner-{{ runner_version }}.tar.gz"
+        checksum: "sha256:{{ runner_sha256 }}"
+        mode: "0644"
+
+    - name: Extrair o runner
+      ansible.builtin.unarchive:
+        src: "/tmp/actions-runner-{{ runner_version }}.tar.gz"
+        dest: "{{ runner_dir }}"
+        remote_src: true
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+
+- name: Instalar as dependências do runner (script oficial)
+  ansible.builtin.shell: ./bin/installdependencies.sh && touch .deps-installed
+  args:
+    chdir: "{{ runner_dir }}"
+    creates: "{{ runner_dir }}/.deps-installed"
+
+- name: Verificar se o runner já está registrado
+  ansible.builtin.stat:
+    path: "{{ runner_dir }}/.runner"
+  register: runner_registered
+
+- name: Avisar que o registro ficou pendente
+  ansible.builtin.debug:
+    msg: >-
+      Runner instalado, mas NÃO registrado: nenhum token foi informado.
+      Gere um token no GitHub e rode o provisionamento com a variável
+      RUNNER_TOKEN (veja infra/ansible/README.md).
+  when:
+    - not runner_registered.stat.exists
+    - runner_registration_token | length == 0
+
+# no_log: o token não aparece na saída do Ansible.
+- name: Registrar o runner no repositório
+  ansible.builtin.command:
+    argv:
+      - ./config.sh
+      - --unattended
+      - --url
+      - "{{ runner_repo_url }}"
+      - --token
+      - "{{ runner_registration_token }}"
+      - --name
+      - "{{ runner_name }}"
+      - --labels
+      - "{{ runner_labels }}"
+      - --work
+      - _work
+      - --replace
+    chdir: "{{ runner_dir }}"
+    creates: "{{ runner_dir }}/.runner"
+  become_user: "{{ runner_user }}"
+  no_log: true
+  when:
+    - not runner_registered.stat.exists
+    - runner_registration_token | length > 0
+
+- name: Verificar o registro depois da configuração
+  ansible.builtin.stat:
+    path: "{{ runner_dir }}/.runner"
+  register: runner_registered_now
+
+- name: Instalar e iniciar o serviço do runner
+  when: runner_registered_now.stat.exists
+  block:
+    - name: Instalar o serviço do runner (systemd)
+      ansible.builtin.command: ./svc.sh install {{ runner_user }}
+      args:
+        chdir: "{{ runner_dir }}"
+        creates: "{{ runner_dir }}/.service"
+
+    - name: Ler o nome do serviço criado
+      ansible.builtin.slurp:
+        src: "{{ runner_dir }}/.service"
+      register: runner_service_file
+
+    - name: Guardar o nome do serviço
+      ansible.builtin.set_fact:
+        runner_service_name: "{{ runner_service_file.content | b64decode | trim }}"
+
+    - name: Criar a pasta de ajustes do serviço
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ runner_service_name }}.d"
+        state: directory
+        mode: "0755"
+
+    # Com o relógio errado o GitHub recusa o runner, e ele desiste sem tentar
+    # de novo. Por isso, no boot, ele só inicia depois do relógio sincronizado.
+    - name: Fazer o runner iniciar só com o relógio sincronizado
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ runner_service_name }}.d/esperar-relogio.conf"
+        content: |
+          [Unit]
+          Wants=time-sync.target
+          After=time-sync.target
+        mode: "0644"
+      register: runner_override
+
+    - name: Garantir o serviço ativo e iniciando junto com a VM
+      ansible.builtin.systemd:
+        name: "{{ runner_service_name }}"
+        state: started
+        enabled: true
+        daemon_reload: "{{ runner_override is changed }}"
