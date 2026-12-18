@@ -29,6 +29,13 @@ updates:
 
   # Imagem base do Dockerfile (python:3.12-slim)
   - package-ecosystem: docker
+    # O projeto é definido e testado em Python 3.12. Saltos de versão do Python
+    # (3.12 -> 3.13, 3.15...) são decisão manual, junto com o CI (PYTHON_VERSION).
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
     directory: /
     schedule:
       interval: weekly
