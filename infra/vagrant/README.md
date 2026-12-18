@@ -19,7 +19,8 @@ Máquina virtual local onde o deploy da imagem do GHCR acontece (fase 2 do proje
 Rode dentro de `infra/vagrant`:
 
 ```powershell
-vagrant up          # cria e liga a VM (a primeira vez baixa a box, cerca de 600 MB)
+vagrant up          # cria, liga e provisiona a VM (a primeira vez baixa a box, cerca de 600 MB)
+vagrant provision   # reaplica o Ansible (veja infra/ansible/README.md)
 vagrant ssh         # entra na VM
 vagrant halt        # desliga
 vagrant destroy -f  # apaga a VM (a box continua em cache)

@@ -15,9 +15,27 @@ Vagrant.configure("2") do |config|
   # padrão, e é por ela que o runner conversa com o GitHub.
   config.vm.network "private_network", ip: "192.168.56.10"
 
-  # A pasta sincronizada padrão fica desligada. Quando o Ansible entrar
-  # (etapa 3), apenas a pasta infra/ansible será compartilhada com a VM.
+  # A pasta sincronizada padrão fica desligada: só infra/ansible é
+  # compartilhada com a VM, que apenas lê os playbooks dali.
   config.vm.synced_folder ".", "/vagrant", disabled: true
+  config.vm.synced_folder "../ansible", "/vagrant-ansible"
+
+  # O Ansible roda DENTRO da VM (ansible_local), então o Windows não precisa
+  # de Ansible nem de WSL. O pacote vem do repositório oficial do Ubuntu.
+  config.vm.provision "shell", name: "instalar-ansible", inline: <<~SHELL
+    if ! command -v ansible-playbook >/dev/null 2>&1; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq
+      apt-get install -y -qq ansible
+    fi
+  SHELL
+
+  config.vm.provision "ansible_local" do |ansible|
+    ansible.provisioning_path = "/vagrant-ansible"
+    ansible.playbook = "playbook.yml"
+    ansible.install = false
+    ansible.compatibility_mode = "2.0"
+  end
 
   config.vm.provider "virtualbox" do |vb|
     vb.name = "cicd-cd-vm"

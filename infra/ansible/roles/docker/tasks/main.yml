@@ -1,0 +1,60 @@
+---
+# Instalação conforme a documentação oficial do Docker para Ubuntu.
+- name: Remover pacotes do Docker não oficiais
+  ansible.builtin.apt:
+    name: "{{ docker_conflicting_packages }}"
+    state: absent
+
+# Biblioteca exigida pelo módulo deb822_repository (não vem no Ubuntu por padrão).
+- name: Instalar a dependência do módulo de repositórios
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+
+- name: Criar a pasta de chaves do apt
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Baixar a chave GPG oficial do Docker
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+# O apt só aceita pacotes deste repositório se forem assinados por essa chave.
+- name: Adicionar o repositório oficial do Docker
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: amd64
+    signed_by: /etc/apt/keyrings/docker.asc
+
+- name: Instalar o Docker Engine
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: true
+
+- name: Garantir a pasta de configuração do Docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Configurar o daemon do Docker (rotação de logs)
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: "{{ docker_daemon_config | to_nice_json }}\n"
+    mode: "0644"
+  notify: Reiniciar o Docker
+
+- name: Garantir o Docker ativo e iniciando junto com a VM
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
