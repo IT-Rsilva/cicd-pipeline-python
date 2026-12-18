@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Testes e cobertura
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Ferramentas
+.ruff_cache/
+
+# Editor e SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Segredos (nunca versionar)
+.env
+.env.*
