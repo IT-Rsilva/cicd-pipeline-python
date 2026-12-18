@@ -1,0 +1,30 @@
+# Controle de versão e CI
+.git
+.gitignore
+.github
+
+# Ambientes e caches locais
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.coverage
+coverage.xml
+htmlcov
+
+# Testes e ferramentas de desenvolvimento (não vão para produção)
+tests
+requirements-dev.txt
+pyproject.toml
+
+# Segredos nunca entram na imagem
+.env
+.env.*
+
+# Docker e documentação
+Dockerfile
+.dockerignore
+README.md
+LICENSE
