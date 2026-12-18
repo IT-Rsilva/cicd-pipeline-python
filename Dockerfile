@@ -3,7 +3,7 @@
 # ---------- Estágio 1: builder ----------
 # Instala as dependências num virtualenv. Ferramentas de build e cache do pip
 # ficam neste estágio e não chegam à imagem final.
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -20,7 +20,7 @@ RUN pip install -r requirements.txt
 
 # ---------- Estágio 2: runtime ----------
 # Imagem final: só o Python, o virtualenv pronto e o código da aplicação.
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 # Versão exibida em GET /version. O CI passa o hash do commit.
 ARG APP_VERSION=dev
