@@ -1,0 +1,23 @@
+---
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# Pacotes do Docker não oficiais, que conflitam com o repositório oficial.
+docker_conflicting_packages:
+  - docker.io
+  - docker-doc
+  - docker-compose
+  - docker-compose-v2
+  - podman-docker
+
+# Rotação de logs dos containers: no máximo 3 arquivos de 10 MB cada,
+# para os logs não encherem o disco da VM.
+docker_daemon_config:
+  log-driver: json-file
+  log-opts:
+    max-size: "10m"
+    max-file: "3"

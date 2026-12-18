@@ -1,0 +1,39 @@
+---
+- name: Atualizar o cache do apt e aplicar atualizações
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: safe
+
+- name: Instalar pacotes básicos
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - ufw
+    state: present
+
+- name: Definir o fuso horário
+  community.general.timezone:
+    name: "{{ base_timezone }}"
+
+# A regra do SSH vem ANTES de ligar o firewall, para não trancar o acesso à VM.
+- name: Firewall - liberar SSH
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+
+- name: Firewall - liberar as portas da API só para a rede privada
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+    src: "{{ base_private_network }}"
+  loop: "{{ base_app_ports }}"
+
+- name: Firewall - negar toda entrada por padrão e ligar
+  community.general.ufw:
+    state: enabled
+    direction: incoming
+    policy: deny
