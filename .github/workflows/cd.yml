@@ -1,0 +1,78 @@
+name: CD
+
+on:
+  # Disparo manual: deploy de qualquer imagem já publicada (também serve de rollback).
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Tag da imagem no GHCR (ex.: sha-abc1234). Vazio = commit atual da main."
+        required: false
+        default: ""
+
+# O CD só lê o repositório (para o script de deploy). A imagem é pública,
+# então a VM não precisa de nenhuma credencial do registry.
+permissions:
+  contents: read
+
+# Um deploy por vez, sem cancelar o que está em andamento.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Definir a imagem
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.image.outputs.tag }}
+      version: ${{ steps.image.outputs.version }}
+    steps:
+      # A entrada do usuário passa por variável de ambiente (nunca interpolada
+      # direto no script) e é validada antes de ser usada.
+      - name: Resolver tag e versão esperada
+        id: image
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [[ -z "$INPUT_TAG" ]]; then
+            echo "tag=sha-${COMMIT_SHA:0:7}" >> "$GITHUB_OUTPUT"
+            echo "version=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$INPUT_TAG" =~ ^sha-[0-9a-f]{7}$ ]]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Tag inválida: use o formato sha-<7 caracteres hexadecimais>"
+            exit 1
+          fi
+
+  staging:
+    name: Deploy em staging
+    needs: resolve
+    runs-on: [self-hosted, cd-vm]
+    environment:
+      name: staging
+      url: http://192.168.56.10:8001
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: bash infra/deploy/deploy.sh staging "$TAG" "$VERSION"
+
+  # Só roda depois de staging ok E da aprovação manual (environment production).
+  production:
+    name: Deploy em production
+    needs: [resolve, staging]
+    runs-on: [self-hosted, cd-vm]
+    environment:
+      name: production
+      url: http://192.168.56.10:8000
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: bash infra/deploy/deploy.sh production "$TAG" "$VERSION"

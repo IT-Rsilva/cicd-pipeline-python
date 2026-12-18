@@ -1,0 +1,5 @@
+# Configuração do actionlint (lint dos workflows do GitHub Actions).
+self-hosted-runner:
+  # Rótulo do runner da VM de CD (infra/ansible/roles/runner).
+  labels:
+    - cd-vm
