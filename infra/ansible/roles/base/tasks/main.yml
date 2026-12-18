@@ -17,6 +17,34 @@
   community.general.timezone:
     name: "{{ base_timezone }}"
 
+# Relógio certo é obrigatório: as credenciais do runner do GitHub dependem do
+# horário. Nesta box, o serviço do VirtualBox (vboxadd-service) desliga o NTP
+# no boot (Conflicts=systemd-timesyncd) e depois falha, deixando a VM sem
+# nenhuma sincronização. Por isso ele é desligado e o NTP do Ubuntu assume.
+- name: Coletar os serviços da VM
+  ansible.builtin.service_facts:
+
+- name: Desligar o serviço de horário do VirtualBox (conflita com o NTP)
+  ansible.builtin.systemd:
+    name: vboxadd-service
+    state: stopped
+    masked: true
+  when: "'vboxadd-service.service' in ansible_facts.services"
+
+- name: Ativar a sincronização de horário (NTP)
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    state: started
+    enabled: true
+    masked: false
+
+# Faz o time-sync.target só ser atingido depois que o relógio sincronizar.
+# Serviços que dependem do horário (como o runner) esperam por ele.
+- name: Fazer o boot esperar o relógio sincronizar
+  ansible.builtin.systemd:
+    name: systemd-time-wait-sync
+    enabled: true
+
 # A regra do SSH vem ANTES de ligar o firewall, para não trancar o acesso à VM.
 - name: Firewall - liberar SSH
   community.general.ufw:

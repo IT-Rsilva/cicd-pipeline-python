@@ -10,6 +10,22 @@ Ubuntu 24.04.
 |---|---|
 | `base` | Atualizações do sistema, pacotes básicos, fuso horário e firewall `ufw` |
 | `docker` | Docker Engine pelo repositório oficial (chave GPG verificada) e rotação de logs |
+| `runner` | Self-hosted runner do GitHub Actions (versão e checksum fixados) como serviço `systemd`, usuário próprio `gh-runner`, rótulo `cd-vm` |
+
+### Registrar o runner
+
+O registro precisa de um token temporário (vale 1 hora), gerado em **Settings → Actions →
+Runners → New self-hosted runner**: é o valor depois de `--token` no comando exibido.
+O token **nunca** vai para o repositório: ele é passado só pelo terminal.
+
+```powershell
+cd infra/vagrant
+$env:RUNNER_TOKEN = "<cole o token aqui>"
+vagrant provision --provision-with ansible_local
+Remove-Item Env:RUNNER_TOKEN
+```
+
+Sem o token, o papel instala o runner e apenas avisa que o registro ficou pendente.
 
 ### Firewall (`ufw`)
 

@@ -35,6 +35,9 @@ Vagrant.configure("2") do |config|
     ansible.playbook = "playbook.yml"
     ansible.install = false
     ansible.compatibility_mode = "2.0"
+    # Token de registro do runner: lido da variável de ambiente RUNNER_TOKEN
+    # do seu terminal. Nunca escreva o token neste arquivo.
+    ansible.extra_vars = { runner_registration_token: ENV.fetch("RUNNER_TOKEN", "") }
   end
 
   config.vm.provider "virtualbox" do |vb|
