@@ -1,0 +1,34 @@
+# VM Ubuntu usada como alvo do CD (deploy) deste projeto.
+# Uso: veja infra/vagrant/README.md
+Vagrant.configure("2") do |config|
+  # Versão da box fixada: a VM é reproduzível e não muda sozinha.
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.box_version = "202510.26.0"
+  config.vm.box_check_update = false
+
+  config.vm.hostname = "cicd-cd-vm"
+  # O Vagrant troca a chave SSH padrão por uma gerada na primeira subida.
+  config.vm.boot_timeout = 600
+
+  # Rede privada (host-only): a VM é acessível do Windows em 192.168.56.10,
+  # por exemplo http://192.168.56.10:8000. A saída para a internet é pela NAT
+  # padrão, e é por ela que o runner conversa com o GitHub.
+  config.vm.network "private_network", ip: "192.168.56.10"
+
+  # A pasta sincronizada padrão fica desligada. Quando o Ansible entrar
+  # (etapa 3), apenas a pasta infra/ansible será compartilhada com a VM.
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.name = "cicd-cd-vm"
+    vb.gui = false
+    # 1 vCPU de propósito: em Windows com VBS/Hyper-V ativo o VirtualBox roda
+    # em modo de compatibilidade, e com 2 vCPUs o Ubuntu travou no boot em
+    # todos os testes. Para uma API pequena, 1 vCPU é suficiente.
+    vb.cpus = 1
+    vb.memory = 2048
+    # Paravirtualização no padrão do hipervisor do Windows (estava presente
+    # no teste que funcionou).
+    vb.customize ["modifyvm", :id, "--paravirt-provider", "hyperv"]
+  end
+end

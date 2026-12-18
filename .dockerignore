@@ -14,6 +14,9 @@ __pycache__
 coverage.xml
 htmlcov
 
+# Infraestrutura (VM e Ansible) não faz parte da imagem
+infra
+
 # Testes e ferramentas de desenvolvimento (não vão para produção)
 tests
 requirements-dev.txt

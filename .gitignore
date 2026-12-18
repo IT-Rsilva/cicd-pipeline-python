@@ -13,6 +13,10 @@ htmlcov/
 # Ferramentas
 .ruff_cache/
 
+# Vagrant (estado local da VM e chaves SSH geradas)
+.vagrant/
+*.box
+
 # Editor e SO
 .vscode/
 .idea/
