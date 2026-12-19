@@ -1,5 +1,4 @@
 ---
-# Provisiona a VM de CD. Executado dentro da VM pelo Vagrant (ansible_local).
 - name: Provisionar a VM de CD
   hosts: all
   become: true

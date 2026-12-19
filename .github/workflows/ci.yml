@@ -3,19 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
-    # Tags de versão (v2.0.0...) publicam a imagem versionada e criam a Release.
     tags: ["v*"]
   pull_request:
 
-# Permissão mínima: o workflow só precisa ler o código.
 permissions:
   contents: read
 
-# Se um novo commit chegar na mesma branch/PR, cancela a execução antiga.
 concurrency:
   group: ci-${{ github.ref }}
-  # Em PRs, um push novo cancela a execução antiga. Na main nunca cancela,
-  # para não interromper uma publicação no meio.
+  # Na main nunca cancela, para não interromper uma publicação.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -55,26 +51,22 @@ jobs:
       - name: Instalar dependências
         run: pip install -r requirements-dev.txt
 
-      # A cobertura já vem ligada pelo addopts do pyproject.toml.
       - name: Pytest
         run: pytest
 
-  # Lint da infraestrutura: workflows, script de deploy e playbooks do Ansible.
   infra-lint:
     name: Lint de infraestrutura
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      # Imagem oficial do actionlint (já traz o shellcheck para os blocos run).
-      # Lê o rótulo do runner da VM em .github/actionlint.yaml.
       - name: Workflows (actionlint)
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
 
       - name: Script de deploy (shellcheck)
         run: shellcheck --severity=style infra/deploy/deploy.sh
 
-      # O pacote ansible atual exige Python 3.13 (a API continua em 3.12).
+      # O pacote ansible atual exige Python 3.13.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -92,7 +84,6 @@ jobs:
     name: Build, scan e publicação (GHCR)
     runs-on: ubuntu-latest
     needs: [lint, test]
-    # Só este job pode escrever no GHCR e na aba Security; os demais só leem.
     # id-token e attestations: assinar a procedência e o SBOM da imagem.
     permissions:
       contents: read
@@ -100,7 +91,7 @@ jobs:
       security-events: write
       id-token: write
       attestations: write
-    # Publica (e atesta) só em push na main ou de uma tag de versão; em PRs, nunca.
+    # Publica e assina só em push na main ou em tag v*; PRs nunca publicam.
     env:
       PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
@@ -108,11 +99,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # Gera as tags e os labels da imagem:
-      #   sha-<commit>     em todo build
-      #   latest           somente na branch main
-      #   2.0.0 e 2.0      somente numa tag de versão (v2.0.0)
-      # O nome da imagem é convertido para minúsculas automaticamente.
+      # Tags: sha-<commit> sempre, latest na main, X.Y.Z e X.Y em tags v*.
       - name: Metadados da imagem
         id: meta
         uses: docker/metadata-action@v6
@@ -124,8 +111,6 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
-      # 1) Constrói e carrega a imagem só no runner (push: false).
-      #    Ela ainda NÃO foi publicada: primeiro passa pelo scan.
       - name: Build da imagem
         uses: docker/build-push-action@v7
         with:
@@ -135,20 +120,13 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: APP_VERSION=${{ github.sha }}
-          # O estágio final roda "apt-get upgrade": sem cache, ele sempre pega os
-          # patches de segurança mais novos. O estágio do pip continua em cache.
+          # Sem cache no estágio final, para o apt-get upgrade pegar os patches mais novos.
           no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # 2) Scan de vulnerabilidades com o Trivy, em duas partes.
-      #    Fixado pelo hash do commit (v0.36.0): action de segurança de terceiros
-      #    não deve depender de uma tag que pode ser reapontada.
-      #    ignore-unfixed ignora falhas que ainda não têm correção publicada,
-      #    pois não há o que fazer a respeito além de esperar o fornecedor.
-      #
-      #    2a) Relatório SARIF para a aba Security. Não reprova nada aqui, para
-      #        o relatório ser enviado justamente quando houver problemas.
+      # Trivy fixado pelo hash do commit: uma tag pode ser reapontada.
+      # Este scan só gera o relatório da aba Security; quem reprova é o próximo.
       - name: Scan da imagem para a aba Security (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -165,7 +143,6 @@ jobs:
           sarif_file: trivy-results.sarif
           category: trivy-imagem
 
-      #    2b) A checagem que reprova: falha o job se houver HIGH ou CRITICAL.
       - name: Scan da imagem (Trivy)
         id: scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -176,9 +153,6 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-      # 3) Teste de fumaça: o scan garante que a imagem é segura, este passo
-      #    garante que ela FUNCIONA. Sobe o container com as mesmas proteções
-      #    do deploy e confere /health e a versão gravada na imagem.
       - name: Teste de fumaça da imagem
         id: smoke
         env:
@@ -198,8 +172,6 @@ jobs:
           docker rm -f smoke >/dev/null
           [ "$actual" = "$EXPECTED" ] || { echo "::error::versão diferente da esperada: $EXPECTED"; exit 1; }
 
-      # 4) Só chegamos aqui se o scan e o teste de fumaça passaram. Publica apenas
-      #    em push na main ou de tag de versão; em PR o job termina sem publicar.
       - name: Login no GHCR
         if: env.PUBLISH == 'true'
         uses: docker/login-action@v4
@@ -208,9 +180,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Publica a MESMA imagem que o Trivy escaneou (já está no Docker do runner),
-      # sem construir de novo: o que foi verificado é o que vai para o registry.
-      # Até 3 tentativas por tag: o GHCR às vezes derruba a conexão no meio.
+      # Publica a mesma imagem que foi escaneada e testada, sem reconstruir.
       - name: Publicar imagem no GHCR
         id: publish
         if: env.PUBLISH == 'true'
@@ -229,8 +199,6 @@ jobs:
             done
           done
 
-      # 5) Procedência e SBOM: provas assinadas, ligadas ao digest publicado,
-      #    de qual workflow e commit geraram a imagem e do que ela contém.
       - name: Obter o digest da imagem publicada
         id: digest
         if: env.PUBLISH == 'true'
@@ -242,7 +210,6 @@ jobs:
           echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
           echo "imagem publicada: $ref"
 
-      # SBOM (lista de componentes) no formato CycloneDX, gerado pelo Trivy.
       - name: Gerar o SBOM da imagem (Trivy)
         if: env.PUBLISH == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -270,7 +237,6 @@ jobs:
           sbom-path: sbom.cdx.json
           push-to-registry: true
 
-      # Resumo visual da execução (aba Summary). Roda mesmo se algo falhou.
       - name: Resumo
         if: always()
         env:
@@ -310,8 +276,6 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Numa tag de versão (v2.0.0), cria a Release com as notas geradas a partir
-  # dos PRs e as instruções para baixar e verificar a imagem.
   release:
     name: Release
     needs: build

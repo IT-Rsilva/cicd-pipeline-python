@@ -1,12 +1,9 @@
 name: CodeQL
 
-# Análise estática de segurança do GitHub. Os resultados aparecem na aba
-# Security > Code scanning do repositório.
 on:
   push:
     branches: [main]
   pull_request:
-  # Toda segunda-feira, para pegar regras novas mesmo sem mudanças no código.
   schedule:
     - cron: "0 9 * * 1"
 
@@ -23,7 +20,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # python: a API. actions: os próprios workflows (injeção, permissões...).
         language: [python, actions]
     steps:
       - uses: actions/checkout@v7

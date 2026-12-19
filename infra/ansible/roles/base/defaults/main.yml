@@ -1,10 +1,10 @@
 ---
 base_timezone: America/Sao_Paulo
 
-# Rede host-only do VirtualBox: só o Windows (192.168.56.1) e a VM vivem nela.
+# Rede host-only: só o Windows e a VM.
 base_private_network: 192.168.56.0/24
 
-# Portas da API: 8000 = production, 8001 = staging.
+# 8000 = production, 8001 = staging
 base_app_ports:
   - 8000
   - 8001

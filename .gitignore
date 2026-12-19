@@ -13,7 +13,7 @@ htmlcov/
 # Ferramentas
 .ruff_cache/
 
-# Vagrant (estado local da VM e chaves SSH geradas)
+# Vagrant
 .vagrant/
 *.box
 
@@ -23,6 +23,6 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Segredos (nunca versionar)
+# Segredos
 .env
 .env.*

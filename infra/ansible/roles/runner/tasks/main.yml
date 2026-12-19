@@ -1,12 +1,11 @@
 ---
-# acl: permite ao Ansible executar tarefas como o usuário do runner.
+# Necessário para o Ansible agir como o usuário do runner.
 - name: Instalar o pacote acl
   ansible.builtin.apt:
     name: acl
     state: present
 
-# Usuário próprio, sem senha e sem sudo. Fica no grupo docker porque o deploy
-# precisa rodar containers.
+# Sem senha e sem sudo; no grupo docker porque o deploy roda containers.
 - name: Criar o usuário do runner
   ansible.builtin.user:
     name: "{{ runner_user }}"
@@ -29,8 +28,7 @@
     path: "{{ runner_dir }}/config.sh"
   register: runner_installed
 
-# O runner se atualiza sozinho depois de instalado; por isso o download só
-# acontece na primeira vez.
+# Só na primeira vez: depois o runner se atualiza sozinho.
 - name: Baixar e extrair o runner
   when: not runner_installed.stat.exists
   block:
@@ -70,7 +68,6 @@
     - not runner_registered.stat.exists
     - runner_registration_token | length == 0
 
-# no_log: o token não aparece na saída do Ansible.
 - name: Registrar o runner no repositório
   ansible.builtin.command:
     argv:
@@ -125,9 +122,7 @@
         state: directory
         mode: "0755"
 
-    # Com o relógio errado (por exemplo, logo depois de o Windows hibernar) o
-    # GitHub recusa o runner, e ele desiste sem tentar de novo. Por isso o
-    # systemd o religa a cada minuto, sem limite, até ele conseguir conectar.
+    # Recusado pelo GitHub (ex.: relógio errado), o runner desiste sem tentar de novo.
     - name: Remover o ajuste antigo (espera pelo relógio no boot)
       ansible.builtin.file:
         path: "/etc/systemd/system/{{ runner_service_name }}.d/esperar-relogio.conf"

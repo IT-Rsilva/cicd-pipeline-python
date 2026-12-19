@@ -17,10 +17,8 @@
   community.general.timezone:
     name: "{{ base_timezone }}"
 
-# Relógio certo é obrigatório: as credenciais do runner do GitHub dependem do
-# horário. Nesta box, o serviço do VirtualBox (vboxadd-service) desliga o NTP
-# no boot (Conflicts=systemd-timesyncd) e depois falha, deixando a VM sem
-# nenhuma sincronização. Por isso ele é desligado e o chrony assume.
+# O runner é recusado pelo GitHub com o relógio errado. O vboxadd-service da box
+# desliga o NTP no boot e depois falha, então ele sai e o chrony assume.
 - name: Coletar os serviços da VM
   ansible.builtin.service_facts:
 
@@ -31,26 +29,20 @@
     masked: true
   when: "'vboxadd-service.service' in ansible_facts.services"
 
-# Uma espera global pelo relógio trava o boot inteiro quando a rede falha.
-# Em vez disso, o runner tenta de novo sozinho (papel runner).
+# Trava o boot quando a rede falha; o runner tenta de novo sozinho.
 - name: Não prender o boot esperando o relógio sincronizar
   ansible.builtin.systemd:
     name: systemd-time-wait-sync
     enabled: false
   when: "'systemd-time-wait-sync.service' in ansible_facts.services"
 
-# chrony: o padrão recomendado para VMs. Lida melhor com rede instável que o
-# systemd-timesyncd (que travava no boot) e substitui esse pacote ao instalar.
 - name: Instalar o chrony (sincronização de horário)
   ansible.builtin.apt:
     name: chrony
     state: present
 
-# makestep 1 -1: corrige na hora qualquer diferença acima de 1 s, a qualquer
-# momento (o padrão do Ubuntu, "makestep 1 3", só corrige nas 3 primeiras
-# medições após o boot). Necessário porque o relógio da VM salta quando o
-# Windows hiberna. A linha é trocada no próprio chrony.conf: um arquivo em
-# conf.d seria sobrescrito pelo makestep que vem depois no arquivo principal.
+# O relógio salta quando o Windows hiberna. A linha é trocada no chrony.conf
+# porque um arquivo em conf.d seria sobrescrito pelo "makestep 1 3" padrão.
 - name: Configurar o chrony para corrigir saltos de relógio a qualquer momento
   ansible.builtin.lineinfile:
     path: /etc/chrony/chrony.conf
@@ -64,10 +56,7 @@
     state: started
     enabled: true
 
-# A box aceita login por senha no SSH (50-cloud-init.conf). O Vagrant entra
-# por chave; a senha continua valendo só no console, para emergências.
-# No sshd vale o PRIMEIRO valor lido de cada opção, e este arquivo (10-) é
-# lido antes do 50-cloud-init.conf.
+# No sshd vale o primeiro valor lido; este arquivo vem antes do 50-cloud-init.conf.
 - name: SSH - aceitar só login por chave
   ansible.builtin.copy:
     dest: /etc/ssh/sshd_config.d/10-hardening.conf
@@ -79,7 +68,7 @@
     mode: "0644"
   notify: Recarregar o SSH
 
-# A regra do SSH vem ANTES de ligar o firewall, para não trancar o acesso à VM.
+# Antes de ligar o firewall, para não trancar o acesso.
 - name: Firewall - liberar SSH
   community.general.ufw:
     rule: allow

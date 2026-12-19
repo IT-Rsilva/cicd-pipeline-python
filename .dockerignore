@@ -14,15 +14,15 @@ __pycache__
 coverage.xml
 htmlcov
 
-# Infraestrutura (VM e Ansible) não faz parte da imagem
+# Infraestrutura
 infra
 
-# Testes e ferramentas de desenvolvimento (não vão para produção)
+# Testes e desenvolvimento
 tests
 requirements-dev.txt
 pyproject.toml
 
-# Segredos nunca entram na imagem
+# Segredos
 .env
 .env.*
 
