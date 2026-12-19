@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # Tags de versão (v2.0.0...) publicam a imagem versionada e criam a Release.
+    tags: ["v*"]
   pull_request:
 
 # Permissão mínima: o workflow só precisa ler o código.
@@ -91,18 +93,25 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint, test]
     # Só este job pode escrever no GHCR e na aba Security; os demais só leem.
+    # id-token e attestations: assinar a procedência e o SBOM da imagem.
     permissions:
       contents: read
       packages: write
       security-events: write
+      id-token: write
+      attestations: write
+    # Publica (e atesta) só em push na main ou de uma tag de versão; em PRs, nunca.
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v4
 
       # Gera as tags e os labels da imagem:
-      #   sha-<commit>  em todo build
-      #   latest        somente na branch main
+      #   sha-<commit>     em todo build
+      #   latest           somente na branch main
+      #   2.0.0 e 2.0      somente numa tag de versão (v2.0.0)
       # O nome da imagem é convertido para minúsculas automaticamente.
       - name: Metadados da imagem
         id: meta
@@ -112,6 +121,8 @@ jobs:
           tags: |
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
 
       # 1) Constrói e carrega a imagem só no runner (push: false).
       #    Ela ainda NÃO foi publicada: primeiro passa pelo scan.
@@ -187,10 +198,10 @@ jobs:
           docker rm -f smoke >/dev/null
           [ "$actual" = "$EXPECTED" ] || { echo "::error::versão diferente da esperada: $EXPECTED"; exit 1; }
 
-      # 4) Só chegamos aqui se o scan e o teste de fumaça passaram. Publica apenas em push na main;
-      #    em pull request o job termina sem publicar nada.
+      # 4) Só chegamos aqui se o scan e o teste de fumaça passaram. Publica apenas
+      #    em push na main ou de tag de versão; em PR o job termina sem publicar.
       - name: Login no GHCR
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -202,7 +213,7 @@ jobs:
       # Até 3 tentativas por tag: o GHCR às vezes derruba a conexão no meio.
       - name: Publicar imagem no GHCR
         id: publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
@@ -218,6 +229,47 @@ jobs:
             done
           done
 
+      # 5) Procedência e SBOM: provas assinadas, ligadas ao digest publicado,
+      #    de qual workflow e commit geraram a imagem e do que ela contém.
+      - name: Obter o digest da imagem publicada
+        id: digest
+        if: env.PUBLISH == 'true'
+        env:
+          IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: |
+          ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+          echo "name=${ref%@*}" >> "$GITHUB_OUTPUT"
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+          echo "imagem publicada: $ref"
+
+      # SBOM (lista de componentes) no formato CycloneDX, gerado pelo Trivy.
+      - name: Gerar o SBOM da imagem (Trivy)
+        if: env.PUBLISH == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          format: cyclonedx
+          output: sbom.cdx.json
+
+      - name: Atestar a procedência da imagem
+        id: provenance
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.digest.outputs.name }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+
+      - name: Atestar o SBOM da imagem
+        id: sbom
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-sbom@v4
+        with:
+          subject-name: ${{ steps.digest.outputs.name }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          sbom-path: sbom.cdx.json
+          push-to-registry: true
+
       # Resumo visual da execução (aba Summary). Roda mesmo se algo falhou.
       - name: Resumo
         if: always()
@@ -226,9 +278,13 @@ jobs:
           SCAN: ${{ steps.scan.outcome }}
           SMOKE: ${{ steps.smoke.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
+          PROVENANCE: ${{ steps.provenance.outcome }}
+          SBOM: ${{ steps.sbom.outcome }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
         run: |
           icon() { case "$1" in success) echo "✅ ok" ;; failure) echo "❌ falhou" ;; skipped|"") echo "⏭️ não executado" ;; *) echo "$1" ;; esac; }
-          if [ "$PUBLISH" = "skipped" ] || [ -z "$PUBLISH" ]; then published="⏭️ não (só em push na main)"; else published="$(icon "$PUBLISH")"; fi
+          if [ "$PUBLISH" = "skipped" ] || [ -z "$PUBLISH" ]; then published="⏭️ não (só em push na main ou tag de versão)"; else published="$(icon "$PUBLISH")"; fi
           {
             echo "## Imagem Docker"
             echo
@@ -237,7 +293,44 @@ jobs:
             echo "| Scan de vulnerabilidades (Trivy, HIGH/CRITICAL) | $(icon "$SCAN") |"
             echo "| Teste de fumaça (\`/health\` e \`/version\`) | $(icon "$SMOKE") |"
             echo "| Publicação no GHCR | $published |"
+            echo "| Procedência assinada | $(icon "$PROVENANCE") |"
+            echo "| SBOM assinado | $(icon "$SBOM") |"
             echo
             echo "**Tags:**"
             echo "$TAGS" | while read -r tag; do echo "- \`$tag\`"; done
+            if [ -n "$DIGEST" ]; then
+              echo
+              echo "**Digest:** \`$DIGEST\`"
+              echo
+              echo "Verificar a procedência:"
+              echo
+              echo '```'
+              echo "gh attestation verify oci://$FIRST_TAG --repo $GITHUB_REPOSITORY"
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Numa tag de versão (v2.0.0), cria a Release com as notas geradas a partir
+  # dos PRs e as instruções para baixar e verificar a imagem.
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Criar a Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          image="ghcr.io/${REPO,,}:${TAG#v}"
+          notes="$(printf '%s\n' \
+            '## Imagem' '' \
+            '```' "docker pull $image" '```' '' \
+            'Verificar a procedência (assinada pelo GitHub Actions):' '' \
+            '```' "gh attestation verify oci://$image --repo $REPO" '```')"
+          gh release create "$TAG" --repo "$REPO" --verify-tag \
+            --title "$TAG" --notes "$notes" --generate-notes
