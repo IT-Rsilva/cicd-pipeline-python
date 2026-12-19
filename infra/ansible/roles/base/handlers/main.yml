@@ -3,3 +3,16 @@
   ansible.builtin.systemd:
     name: chrony
     state: restarted
+
+# Os dois rodam, nesta ordem, quando algo avisa "Recarregar o SSH": primeiro
+# valida a configuração (um erro aqui trancaria o acesso), depois recarrega.
+- name: Validar a configuração do SSH
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+  listen: Recarregar o SSH
+
+- name: Aplicar a configuração do SSH
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+  listen: Recarregar o SSH
