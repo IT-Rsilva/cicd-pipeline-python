@@ -125,15 +125,26 @@
         state: directory
         mode: "0755"
 
-    # Com o relógio errado o GitHub recusa o runner, e ele desiste sem tentar
-    # de novo. Por isso, no boot, ele só inicia depois do relógio sincronizado.
-    - name: Fazer o runner iniciar só com o relógio sincronizado
+    # Com o relógio errado (por exemplo, logo depois de o Windows hibernar) o
+    # GitHub recusa o runner, e ele desiste sem tentar de novo. Por isso o
+    # systemd o religa a cada minuto, sem limite, até ele conseguir conectar.
+    - name: Remover o ajuste antigo (espera pelo relógio no boot)
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ runner_service_name }}.d/esperar-relogio.conf"
+        state: absent
+      register: runner_old_override
+
+    - name: Fazer o runner tentar de novo sozinho
       ansible.builtin.copy:
-        dest: "/etc/systemd/system/{{ runner_service_name }}.d/esperar-relogio.conf"
+        dest: "/etc/systemd/system/{{ runner_service_name }}.d/reiniciar.conf"
         content: |
           [Unit]
-          Wants=time-sync.target
           After=time-sync.target
+          StartLimitIntervalSec=0
+
+          [Service]
+          Restart=always
+          RestartSec=60
         mode: "0644"
       register: runner_override
 
@@ -142,4 +153,4 @@
         name: "{{ runner_service_name }}"
         state: started
         enabled: true
-        daemon_reload: "{{ runner_override is changed }}"
+        daemon_reload: "{{ runner_override is changed or runner_old_override is changed }}"
