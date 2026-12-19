@@ -20,7 +20,7 @@
 # Relógio certo é obrigatório: as credenciais do runner do GitHub dependem do
 # horário. Nesta box, o serviço do VirtualBox (vboxadd-service) desliga o NTP
 # no boot (Conflicts=systemd-timesyncd) e depois falha, deixando a VM sem
-# nenhuma sincronização. Por isso ele é desligado e o NTP do Ubuntu assume.
+# nenhuma sincronização. Por isso ele é desligado e o chrony assume.
 - name: Coletar os serviços da VM
   ansible.builtin.service_facts:
 
@@ -31,18 +31,37 @@
     masked: true
   when: "'vboxadd-service.service' in ansible_facts.services"
 
-- name: Ativar a sincronização de horário (NTP)
-  ansible.builtin.systemd:
-    name: systemd-timesyncd
-    state: started
-    enabled: true
-    masked: false
-
-# Faz o time-sync.target só ser atingido depois que o relógio sincronizar.
-# Serviços que dependem do horário (como o runner) esperam por ele.
-- name: Fazer o boot esperar o relógio sincronizar
+# Uma espera global pelo relógio trava o boot inteiro quando a rede falha.
+# Em vez disso, o runner tenta de novo sozinho (papel runner).
+- name: Não prender o boot esperando o relógio sincronizar
   ansible.builtin.systemd:
     name: systemd-time-wait-sync
+    enabled: false
+  when: "'systemd-time-wait-sync.service' in ansible_facts.services"
+
+# chrony: o padrão recomendado para VMs. Lida melhor com rede instável que o
+# systemd-timesyncd (que travava no boot) e substitui esse pacote ao instalar.
+- name: Instalar o chrony (sincronização de horário)
+  ansible.builtin.apt:
+    name: chrony
+    state: present
+
+# makestep 1 -1: corrige na hora qualquer diferença acima de 1 s, a qualquer
+# momento (o padrão do Ubuntu, "makestep 1 3", só corrige nas 3 primeiras
+# medições após o boot). Necessário porque o relógio da VM salta quando o
+# Windows hiberna. A linha é trocada no próprio chrony.conf: um arquivo em
+# conf.d seria sobrescrito pelo makestep que vem depois no arquivo principal.
+- name: Configurar o chrony para corrigir saltos de relógio a qualquer momento
+  ansible.builtin.lineinfile:
+    path: /etc/chrony/chrony.conf
+    regexp: '^makestep\s'
+    line: makestep 1 -1
+  notify: Reiniciar o chrony
+
+- name: Garantir o chrony ativo e iniciando com a VM
+  ansible.builtin.systemd:
+    name: chrony
+    state: started
     enabled: true
 
 # A regra do SSH vem ANTES de ligar o firewall, para não trancar o acesso à VM.

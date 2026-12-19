@@ -1,0 +1,5 @@
+---
+- name: Reiniciar o chrony
+  ansible.builtin.systemd:
+    name: chrony
+    state: restarted
