@@ -1,0 +1,4 @@
+# Ferramentas de lint da infraestrutura (job "Lint de infraestrutura" do CI).
+# Exigem Python 3.13. O pacote ansible traz as coleções usadas (community.general).
+ansible==15.1.0
+ansible-lint==26.11.1
