@@ -64,6 +64,21 @@
     state: started
     enabled: true
 
+# A box aceita login por senha no SSH (50-cloud-init.conf). O Vagrant entra
+# por chave; a senha continua valendo só no console, para emergências.
+# No sshd vale o PRIMEIRO valor lido de cada opção, e este arquivo (10-) é
+# lido antes do 50-cloud-init.conf.
+- name: SSH - aceitar só login por chave
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-hardening.conf
+    content: |
+      # Gerenciado pelo Ansible (papel base).
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+    mode: "0644"
+  notify: Recarregar o SSH
+
 # A regra do SSH vem ANTES de ligar o firewall, para não trancar o acesso à VM.
 - name: Firewall - liberar SSH
   community.general.ufw:

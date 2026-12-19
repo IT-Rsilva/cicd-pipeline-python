@@ -90,8 +90,8 @@ Mantenha o que não depende de linguagem: dois estágios no Dockerfile, usuário
 
 Estas configurações vivem no GitHub, não em arquivos. É preciso refazê-las em cada repositório:
 
-- [ ] **Branch protection na `main`**: bloquear push direto e exigir os checks `lint`, `test` e
-      `build` verdes antes do merge.
+- [ ] **Branch protection na `main`**: bloquear push direto e exigir os checks `lint`, `test`,
+      `infra-lint` e `build` verdes antes do merge.
 - [ ] **Escrita no GHCR**: o job `build` já declara `packages: write`, mas em repositórios de
       organização pode ser preciso liberar isso em *Settings > Actions > General > Workflow permissions*.
 - [ ] **Visibilidade do pacote**: a primeira imagem publicada nasce privada. Para qualquer pessoa
@@ -132,8 +132,9 @@ Não há segredos para configurar: a publicação usa o `GITHUB_TOKEN` do própr
   complexidade da aplicação.
 - **O scan só encontra falhas já conhecidas** e ignora as que ainda não têm correção publicada
   (`ignore-unfixed`).
-- **O CD ainda não existe aqui.** Hoje o pipeline cobre conferir, testar, empacotar, escanear e
-  publicar. O deploy automático na VM Ubuntu está no roadmap do projeto.
+- **O CD depende de onde você vai publicar.** Este repositório faz o deploy numa VM local com um
+  self-hosted runner (veja `infra/` e o `cd.yml`). Para outro destino, como um servidor ou a nuvem,
+  o CI continua igual e só o CD muda.
 
 ## 10. Licença e atribuição
 

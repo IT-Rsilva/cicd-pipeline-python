@@ -8,22 +8,36 @@ Ubuntu 24.04.
 
 | Papel | O que faz |
 |---|---|
-| `base` | Atualizações do sistema, pacotes básicos, fuso horário e firewall `ufw` |
+| `base` | Atualizações do sistema, pacotes básicos, fuso horário, relógio (`chrony`), SSH só com chave e firewall `ufw` |
 | `docker` | Docker Engine pelo repositório oficial (chave GPG verificada) e rotação de logs |
-| `runner` | Self-hosted runner do GitHub Actions (versão e checksum fixados) como serviço `systemd`, usuário próprio `gh-runner`, rótulo `cd-vm` |
+| `runner` | Self-hosted runner do GitHub Actions (versão e checksum fixados) como serviço `systemd` que se religa sozinho, usuário próprio `gh-runner` sem `sudo`, rótulo `cd-vm` |
+
+### Relógio
+
+O relógio certo é obrigatório: as credenciais do runner têm prazo de validade, e com o relógio
+adiantado o GitHub as recusa. A box usa um serviço do VirtualBox que desliga o NTP e depois falha,
+então o papel `base` o desliga e usa o `chrony` com `makestep 1 -1`, que corrige saltos de relógio
+a qualquer momento (por exemplo, depois de o notebook hibernar). Detalhes em
+[docs/LICOES-APRENDIDAS.md](../../docs/LICOES-APRENDIDAS.md).
 
 ### Registrar o runner
 
-O registro precisa de um token temporário (vale 1 hora), gerado em **Settings → Actions →
-Runners → New self-hosted runner**: é o valor depois de `--token` no comando exibido.
-O token **nunca** vai para o repositório: ele é passado só pelo terminal.
+O registro precisa de um token temporário (vale 1 hora). O token **nunca** vai para o
+repositório: ele é passado só por variável de ambiente, e a tarefa que o usa não aparece no log
+(`no_log`).
+
+Com o [GitHub CLI](https://cli.github.com/) logado, o token é gerado pela API e vai direto para a
+variável, sem ser exibido:
 
 ```powershell
 cd infra/vagrant
-$env:RUNNER_TOKEN = "<cole o token aqui>"
+$env:RUNNER_TOKEN = gh api -X POST repos/IT-Rsilva/cicd-pipeline-python/actions/runners/registration-token --jq .token
 vagrant provision --provision-with ansible_local
 Remove-Item Env:RUNNER_TOKEN
 ```
+
+Sem o CLI: gere o token em **Settings → Actions → Runners → New self-hosted runner** (o valor
+depois de `--token`, com 29 caracteres) e atribua-o à variável no lugar do comando `gh api`.
 
 Sem o token, o papel instala o runner e apenas avisa que o registro ficou pendente.
 
