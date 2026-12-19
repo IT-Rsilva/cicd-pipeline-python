@@ -6,7 +6,7 @@ docker_packages:
   - docker-buildx-plugin
   - docker-compose-plugin
 
-# Pacotes do Docker não oficiais, que conflitam com o repositório oficial.
+# Conflitam com o repositório oficial.
 docker_conflicting_packages:
   - docker.io
   - docker-doc
@@ -14,8 +14,7 @@ docker_conflicting_packages:
   - docker-compose-v2
   - podman-docker
 
-# Rotação de logs dos containers: no máximo 3 arquivos de 10 MB cada,
-# para os logs não encherem o disco da VM.
+# Rotação de logs dos containers (até 3 arquivos de 10 MB).
 docker_daemon_config:
   log-driver: json-file
   log-opts:

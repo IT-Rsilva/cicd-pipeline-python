@@ -1,27 +1,19 @@
-# VM Ubuntu usada como alvo do CD (deploy) deste projeto.
-# Uso: veja infra/vagrant/README.md
 Vagrant.configure("2") do |config|
-  # Versão da box fixada: a VM é reproduzível e não muda sozinha.
   config.vm.box = "bento/ubuntu-24.04"
   config.vm.box_version = "202510.26.0"
   config.vm.box_check_update = false
 
   config.vm.hostname = "cicd-cd-vm"
-  # O Vagrant troca a chave SSH padrão por uma gerada na primeira subida.
   config.vm.boot_timeout = 600
 
-  # Rede privada (host-only): a VM é acessível do Windows em 192.168.56.10,
-  # por exemplo http://192.168.56.10:8000. A saída para a internet é pela NAT
-  # padrão, e é por ela que o runner conversa com o GitHub.
+  # Acesso pelo Windows; a saída para a internet (e para o GitHub) é pela NAT.
   config.vm.network "private_network", ip: "192.168.56.10"
 
-  # A pasta sincronizada padrão fica desligada: só infra/ansible é
-  # compartilhada com a VM, que apenas lê os playbooks dali.
+  # Só os playbooks são compartilhados com a VM.
   config.vm.synced_folder ".", "/vagrant", disabled: true
   config.vm.synced_folder "../ansible", "/vagrant-ansible"
 
-  # O Ansible roda DENTRO da VM (ansible_local), então o Windows não precisa
-  # de Ansible nem de WSL. O pacote vem do repositório oficial do Ubuntu.
+  # O Ansible roda dentro da VM (ansible_local): o Windows não precisa dele.
   config.vm.provision "shell", name: "instalar-ansible", inline: <<~SHELL
     if ! command -v ansible-playbook >/dev/null 2>&1; then
       export DEBIAN_FRONTEND=noninteractive
@@ -35,21 +27,16 @@ Vagrant.configure("2") do |config|
     ansible.playbook = "playbook.yml"
     ansible.install = false
     ansible.compatibility_mode = "2.0"
-    # Token de registro do runner: lido da variável de ambiente RUNNER_TOKEN
-    # do seu terminal. Nunca escreva o token neste arquivo.
+    # Vem da variável de ambiente RUNNER_TOKEN; nunca escreva o token aqui.
     ansible.extra_vars = { runner_registration_token: ENV.fetch("RUNNER_TOKEN", "") }
   end
 
   config.vm.provider "virtualbox" do |vb|
     vb.name = "cicd-cd-vm"
     vb.gui = false
-    # 1 vCPU de propósito: em Windows com VBS/Hyper-V ativo o VirtualBox roda
-    # em modo de compatibilidade, e com 2 vCPUs o Ubuntu travou no boot em
-    # todos os testes. Para uma API pequena, 1 vCPU é suficiente.
+    # Com a VBS do Windows ativa, o Ubuntu trava no boot com 2 vCPUs.
     vb.cpus = 1
     vb.memory = 2048
-    # Paravirtualização no padrão do hipervisor do Windows (estava presente
-    # no teste que funcionou).
     vb.customize ["modifyvm", :id, "--paravirt-provider", "hyperv"]
   end
 end

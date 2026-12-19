@@ -4,7 +4,7 @@ target-version = "py312"
 extend-exclude = [".venv"]
 
 [tool.ruff.lint]
-# E/F: erros e pyflakes | I: ordem dos imports | B: bugs comuns | UP: sintaxe moderna
+# E/F: erros | I: imports | B: bugs comuns | UP: sintaxe moderna
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]

@@ -1,15 +1,14 @@
 name: CD
 
 on:
-  # Disparo automático: quando o CI termina. O job "resolve" só segue se o CI
-  # passou num push na main (PRs e falhas não fazem deploy). O workflow_run
-  # sempre roda a versão deste arquivo que está na main, nunca a de um PR.
+  # Só segue (job "resolve") se o CI passou num push na main. O workflow_run
+  # roda sempre a versão deste arquivo da main, nunca a de um PR.
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
 
-  # Disparo manual: deploy de qualquer imagem já publicada (também serve de rollback).
+  # Deploy manual de uma imagem já publicada; também serve de rollback.
   workflow_dispatch:
     inputs:
       image_tag:
@@ -17,12 +16,9 @@ on:
         required: false
         default: ""
 
-# O CD só lê o repositório (para o script de deploy). A imagem é pública,
-# então a VM não precisa de nenhuma credencial do registry.
 permissions:
   contents: read
 
-# Um deploy por vez, sem cancelar o que está em andamento.
 concurrency:
   group: cd
   cancel-in-progress: false
@@ -40,13 +36,10 @@ jobs:
       version: ${{ steps.image.outputs.version }}
       commit: ${{ steps.image.outputs.commit }}
     steps:
-      # A entrada do usuário passa por variável de ambiente (nunca interpolada
-      # direto no script) e é validada antes de ser usada.
       - name: Resolver tag e versão esperada
         id: image
         env:
           INPUT_TAG: ${{ inputs.image_tag }}
-          # No disparo automático, o commit é o que o CI testou e publicou.
           COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           echo "commit=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
@@ -78,7 +71,6 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
         run: bash infra/deploy/deploy.sh staging "$TAG" "$VERSION"
 
-  # Só roda depois de staging ok E da aprovação manual (environment production).
   production:
     name: Deploy em production
     needs: [resolve, staging]

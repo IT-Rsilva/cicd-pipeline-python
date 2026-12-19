@@ -1,11 +1,10 @@
 ---
-# Instalação conforme a documentação oficial do Docker para Ubuntu.
 - name: Remover pacotes do Docker não oficiais
   ansible.builtin.apt:
     name: "{{ docker_conflicting_packages }}"
     state: absent
 
-# Biblioteca exigida pelo módulo deb822_repository (não vem no Ubuntu por padrão).
+# Exigida pelo módulo deb822_repository.
 - name: Instalar a dependência do módulo de repositórios
   ansible.builtin.apt:
     name: python3-debian
@@ -23,7 +22,6 @@
     dest: /etc/apt/keyrings/docker.asc
     mode: "0644"
 
-# O apt só aceita pacotes deste repositório se forem assinados por essa chave.
 - name: Adicionar o repositório oficial do Docker
   ansible.builtin.deb822_repository:
     name: docker

@@ -6,15 +6,13 @@
 [![License: MIT](https://img.shields.io/github/license/IT-Rsilva/cicd-pipeline-python)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
 
-Pipeline de **CI/CD** de portfólio no **GitHub Actions** para uma API mínima em Python (FastAPI).
-A API é simples de propósito: o foco é o caminho completo em volta dela, do pull request até a
-produção.
+Pipeline de CI/CD no GitHub Actions para uma API mínima em Python (FastAPI), do pull request até
+a produção.
 
-- **CI:** lint, testes, lint de infraestrutura, análise estática (CodeQL), build da imagem Docker,
-  scan de vulnerabilidades, teste de fumaça, publicação no GHCR e **procedência e SBOM assinados**.
-- **CD:** deploy automático numa **VM Ubuntu local** (Vagrant, VirtualBox e Ansible) por um
-  **self-hosted runner**: `staging` sozinho, `production` com **aprovação manual**, health check e
-  **rollback automático**.
+- **CI:** lint, testes, lint de infraestrutura, CodeQL, build da imagem Docker, scan com Trivy,
+  teste de fumaça, publicação no GHCR e procedência e SBOM assinados.
+- **CD:** deploy numa VM Ubuntu local (Vagrant, VirtualBox e Ansible) por um self-hosted runner:
+  `staging` automático, `production` com aprovação manual, health check e rollback automático.
 
 ## Arquitetura
 
@@ -40,13 +38,9 @@ flowchart TD
     ghcr -.->|"docker pull"| runner
 ```
 
-Regras centrais:
-
-- **Nada é publicado sem passar no scan e no teste de fumaça.** Em pull request o pipeline
-  constrói, escaneia e testa a imagem, mas nunca publica.
-- **O que foi verificado é o que vai para o registry e para a VM:** a imagem não é reconstruída
-  entre o scan e a publicação, e o deploy usa exatamente a tag do commit que o CI testou.
-- **Produção nunca recebe nada sem aprovação.** O environment `production` exige um revisor.
+- Pull requests constroem, escaneiam e testam a imagem, mas nunca publicam.
+- A imagem publicada é a mesma que foi escaneada e testada, e o deploy usa a tag do commit testado.
+- `production` só recebe deploy com aprovação.
 
 ## Stack
 
@@ -55,13 +49,12 @@ Regras centrais:
 | API | Python 3.12, FastAPI, uvicorn |
 | Lint e testes | ruff, pytest, pytest-cov |
 | CI/CD | GitHub Actions (runners do GitHub no CI, self-hosted runner no CD) |
-| Imagem | Docker multi-stage (`python:3.12-slim`), não-root, sem `pip` na imagem final |
+| Imagem | Docker multi-stage (`python:3.12-slim`), não-root, sem `pip` |
 | Segurança | Trivy, CodeQL, atestações do GitHub (SLSA provenance e SBOM CycloneDX) |
 | Lint de infraestrutura | actionlint, shellcheck, ansible-lint |
-| Registry | GHCR (`ghcr.io`) |
-| VM de CD | Ubuntu 24.04, VirtualBox 7.2, Vagrant 2.4 |
-| Provisionamento | Ansible (`ansible_local`, roda dentro da VM) |
-| Dependências | Dependabot (pip, GitHub Actions, Docker) |
+| Registry | GHCR |
+| VM de CD | Ubuntu 24.04, VirtualBox 7.2, Vagrant 2.4, Ansible |
+| Dependências | Dependabot |
 
 ## Endpoints
 
@@ -69,184 +62,135 @@ Regras centrais:
 |---|---|---|
 | GET | `/` | Mensagem simples |
 | GET | `/health` | `{"status": "ok"}` |
-| GET | `/version` | Versão lida de `APP_VERSION` (padrão `dev`). Na imagem publicada, é o hash do commit. |
+| GET | `/version` | Valor de `APP_VERSION` (padrão `dev`); na imagem publicada, o hash do commit |
 
-## Como rodar localmente
+## Rodar localmente
 
-Requer Python 3.12. Comandos para o PowerShell (Windows):
+Requer Python 3.12.
 
 ```powershell
-# 1. Criar e ativar o ambiente virtual
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-
-# 2. Instalar as dependências
 pip install -r requirements-dev.txt
-
-# 3. Validar (os mesmos passos que o CI executa)
 ruff check .
 pytest
-
-# 4. Subir a API em http://127.0.0.1:8000
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload    # http://127.0.0.1:8000/docs
 ```
 
-No Linux ou macOS, troque a criação e a ativação do venv por `python3.12 -m venv .venv` e
-`source .venv/bin/activate`. O restante é igual.
+No Linux ou macOS: `python3.12 -m venv .venv` e `source .venv/bin/activate`.
 
-Com Docker, dá para usar a imagem publicada:
+Ou com a imagem publicada:
 
 ```bash
 docker run --rm -p 8000:8000 ghcr.io/it-rsilva/cicd-pipeline-python:latest
 ```
 
-A documentação interativa da API fica em `http://127.0.0.1:8000/docs`.
-
-### Verificar a procedência da imagem
-
-Cada imagem publicada tem uma atestação assinada pelo GitHub Actions dizendo qual workflow e
-qual commit a produziram, e outra com o SBOM (lista de componentes):
+Para verificar a procedência da imagem:
 
 ```bash
 gh attestation verify oci://ghcr.io/it-rsilva/cicd-pipeline-python:latest --repo IT-Rsilva/cicd-pipeline-python
 ```
 
-## Como funciona o pipeline
+## Pipeline
 
 ### CI ([`ci.yml`](.github/workflows/ci.yml))
 
-Roda em todo **pull request**, em todo **push na `main`** e em tags de versão (`v*`).
+Roda em pull requests, em push na `main` e em tags `v*`.
 
 | Job | O que faz |
 |---|---|
 | `lint` | `ruff check .` |
-| `test` | `pytest` com relatório de cobertura |
-| `infra-lint` | `actionlint` (workflows), `shellcheck` (script de deploy) e `ansible-lint` (playbooks) |
-| `build` | Constrói a imagem, envia o scan do Trivy para a aba Security, reprova `HIGH`/`CRITICAL`, roda o teste de fumaça e, em push na `main` ou tag, publica no GHCR (até 3 tentativas) e assina procedência e SBOM |
-| `release` | Só em tags `v*`: cria a Release com as notas e os comandos para baixar e verificar a imagem |
+| `test` | `pytest` com cobertura |
+| `infra-lint` | `actionlint`, `shellcheck` e `ansible-lint` |
+| `build` | Build, scan do Trivy (reprova `HIGH`/`CRITICAL`, relatório na aba Security) e teste de fumaça; em push na `main` ou tag, publica no GHCR e assina procedência e SBOM |
+| `release` | Em tags `v*`, cria a Release |
 
-O [`codeql.yml`](.github/workflows/codeql.yml) roda a análise estática do GitHub para o código
-Python e para os próprios workflows (injeção de script, permissões excessivas), em PRs, na `main`
-e semanalmente.
+O [`codeql.yml`](.github/workflows/codeql.yml) analisa o código Python e os workflows.
 
 ### CD ([`cd.yml`](.github/workflows/cd.yml))
 
-1. Disparado quando o CI termina **com sucesso** num **push na `main`** (`workflow_run`). PRs e
-   falhas não fazem deploy. Também pode ser disparado à mão, com qualquer tag já publicada, o que
-   serve de **rollback manual**.
-2. O self-hosted runner da VM executa o [`deploy.sh`](infra/deploy/deploy.sh) em `staging`:
-   baixa a imagem, troca o container, confere `/health` e a versão no ar.
-3. Se algo falhar, o script mostra o log do container novo e **restaura a versão anterior**.
-4. `production` espera a **aprovação manual** e repete o processo.
-5. Cada passo escreve um resumo na execução: imagem, versão anterior, URL e resultado.
+1. Disparado quando o CI passa num push na `main`, ou manualmente com uma tag já publicada
+   (que também serve de rollback).
+2. O runner da VM executa o [`deploy.sh`](infra/deploy/deploy.sh) em `staging`: troca o container
+   e confere `/health` e a versão no ar. Se falhar, restaura a versão anterior.
+3. `production` espera a aprovação manual e repete o processo.
 
-O container roda endurecido: sistema de arquivos somente leitura, sem capacidades extras do
-Linux, `no-new-privileges`, 256 MB de RAM, 0,5 CPU e porta publicada só no IP privado da VM.
+Os containers rodam com sistema de arquivos somente leitura, sem capacidades extras, com limite
+de memória e CPU, e com a porta publicada só no IP privado da VM.
 
 ### Tags da imagem
 
 | Tag | Quando |
 |---|---|
-| `sha-<commit>` | Todo build publicado, rastreável até o commit |
+| `sha-<commit>` | Todo build publicado |
 | `latest` | Último build da `main` |
-| `2.0.0`, `2.0` | Tag de versão `v2.0.0` |
+| `X.Y.Z`, `X.Y` | Tag `vX.Y.Z` |
 
-## A VM de CD
+## VM de CD
 
-A infraestrutura fica em [`infra/`](infra/):
-
-- [`infra/vagrant`](infra/vagrant/README.md): a VM (Ubuntu 24.04, 1 vCPU, 2 GB, IP privado
-  `192.168.56.10`).
-- [`infra/ansible`](infra/ansible/README.md): papéis `base` (atualizações, firewall, relógio),
-  `docker` e `runner`.
-- [`infra/deploy`](infra/deploy/deploy.sh): o script de deploy com health check e rollback.
+- [`infra/vagrant`](infra/vagrant/README.md): a VM (Ubuntu 24.04, 1 vCPU, 2 GB, IP `192.168.56.10`).
+- [`infra/ansible`](infra/ansible/README.md): papéis `base`, `docker` e `runner`.
+- [`infra/deploy/deploy.sh`](infra/deploy/deploy.sh): deploy com health check e rollback.
 
 ```powershell
 cd infra/vagrant
-vagrant up    # a primeira vez baixa a box e provisiona tudo
+vagrant up
 ```
-
-O registro do runner usa um token temporário que **nunca** vai para o repositório. Veja
-[infra/ansible/README.md](infra/ansible/README.md).
 
 ## Segurança
 
-- **Sem secrets no repositório:** o CI usa o `GITHUB_TOKEN`; a imagem é pública, então a VM não
-  guarda nenhuma credencial do registry.
-- **Permissões mínimas:** os workflows começam com `contents: read`; só os jobs que precisam
-  ganham escrita (GHCR, aba Security, atestações).
-- **Versões fixadas:** dependências Python exatas, actions por versão maior, Trivy e runner
-  fixados por hash.
-- **Entradas validadas:** tags informadas no disparo manual passam por regex e por variáveis de
-  ambiente, nunca interpoladas direto no shell.
-- **Self-hosted runner num repositório público:** usado só pelo CD, que roda a partir da `main`;
-  workflows de PRs de fork exigem aprovação.
-- **VM:** firewall negando toda entrada por padrão, SSH só com chave, runner com usuário próprio
-  sem `sudo`.
+- Sem secrets no repositório: o CI usa o `GITHUB_TOKEN` e a VM não guarda credenciais do registry.
+- Permissões mínimas nos workflows; escrita só nos jobs que precisam.
+- Versões fixadas: dependências Python, actions por versão maior, Trivy e runner por hash.
+- Entradas do disparo manual validadas, nunca interpoladas direto no shell.
+- O self-hosted runner é usado só pelo CD, a partir da `main`; workflows de PRs de fork exigem aprovação.
+- Na VM: firewall negando entrada por padrão, SSH só com chave, runner sem `sudo`.
 
-## Governança do repositório
+## Governança
 
-- **Branch protection na `main`:** push direto bloqueado. Toda mudança entra por pull request, com
-  os checks `lint`, `test`, `infra-lint` e `build` verdes e a branch atualizada.
-- **Environments:** `staging` (automático) e `production` (aprovação manual, só a partir da
-  `main`).
-- **Dependabot:** atualizações semanais para pip, GitHub Actions e Docker, ignorando saltos de
-  versão do Python.
-- **Commits:** padrão [Conventional Commits](https://www.conventionalcommits.org/).
-
-## Lições aprendidas
-
-Vários problemas só apareceram rodando de verdade: a VM travando com 2 vCPUs, o relógio
-adiantado derrubando o runner, o notebook hibernando no meio de um deploy, a aba Security
-revelando alertas que o scan escondia. Estão todos em
-[docs/LICOES-APRENDIDAS.md](docs/LICOES-APRENDIDAS.md), com sintoma, causa e solução.
+- `main` protegida: só por pull request, com `lint`, `test`, `infra-lint` e `build` verdes.
+- Environments `staging` (automático) e `production` (aprovação manual, só da `main`).
+- Dependabot semanal para pip, GitHub Actions e Docker.
+- Commits no padrão [Conventional Commits](https://www.conventionalcommits.org/).
 
 ## Reutilizar em outros projetos
 
-Quer levar este pipeline para o seu projeto? O [Playbook de reaproveitamento](docs/PLAYBOOK.md)
-explica por que adotar, três formas de reaproveitar, o que adaptar por linguagem, as
-configurações do GitHub que não vêm na cópia e um checklist de adoção.
+O [Playbook de reaproveitamento](docs/PLAYBOOK.md) explica como levar este pipeline para outro
+projeto: formas de reaproveitar, o que adaptar por linguagem, as configurações do GitHub que não
+vêm na cópia e um checklist de adoção.
 
-## Estrutura do projeto
+## Estrutura
 
 ```
 cicd-pipeline-python/
 ├── .github/
-│   ├── workflows/
-│   │   ├── ci.yml           # CI: lint, testes, build, scan, publicação e atestações
-│   │   ├── cd.yml           # CD: staging e production na VM
-│   │   └── codeql.yml       # análise estática
-│   ├── actionlint.yaml      # rótulo do runner da VM para o actionlint
+│   ├── workflows/          # ci.yml, cd.yml, codeql.yml
+│   ├── actionlint.yaml
 │   └── dependabot.yml
-├── app/                     # API FastAPI
+├── app/                    # API FastAPI
 ├── tests/
 ├── infra/
-│   ├── vagrant/             # VM Ubuntu (Vagrantfile)
-│   ├── ansible/             # papéis base, docker e runner
-│   └── deploy/deploy.sh     # deploy com health check e rollback
-├── docs/
-│   ├── LICOES-APRENDIDAS.md
-│   └── PLAYBOOK.md
-├── Dockerfile               # multi-stage, não-root, HEALTHCHECK, sem pip
-├── pyproject.toml           # configuração do ruff e do pytest
-├── requirements.txt         # dependências de produção
-├── requirements-dev.txt     # desenvolvimento e testes
-└── requirements-infra.txt   # ferramentas de lint da infraestrutura
+│   ├── vagrant/            # VM
+│   ├── ansible/            # provisionamento
+│   └── deploy/deploy.sh
+├── docs/PLAYBOOK.md
+├── Dockerfile
+├── pyproject.toml
+├── requirements.txt
+├── requirements-dev.txt
+└── requirements-infra.txt
 ```
 
 ## Roadmap
 
-- [x] API mínima com testes
-- [x] CI: lint, testes, build, scan com Trivy e publicação no GHCR
+- [x] API, CI, scan e publicação no GHCR
 - [x] Branch protection, environments e Dependabot
-- [x] VM Ubuntu local provisionada com Vagrant e Ansible
-- [x] Self-hosted runner na VM
-- [x] CD: staging automático, production com aprovação, health check e rollback
-- [x] Aba Security (CodeQL e Trivy), procedência e SBOM assinados, Releases versionadas
-- [ ] Observabilidade: métricas (`/metrics`) e um painel
-- [ ] Hooks de pre-commit para os mesmos checks do CI
-- [ ] Infraestrutura na nuvem com Terraform, sem depender de uma máquina local ligada
+- [x] VM com Vagrant e Ansible, self-hosted runner e CD com aprovação e rollback
+- [x] CodeQL, Trivy na aba Security, procedência e SBOM assinados, Releases
+- [ ] Observabilidade (`/metrics` e painel)
+- [ ] Hooks de pre-commit
+- [ ] Infraestrutura na nuvem com Terraform
 
 ## Licença
 
-Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
+MIT. Veja [LICENSE](LICENSE).

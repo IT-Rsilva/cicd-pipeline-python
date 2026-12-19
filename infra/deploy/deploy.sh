@@ -1,22 +1,16 @@
 #!/usr/bin/env bash
-# Deploy da API na VM de CD, executado pelo self-hosted runner.
-#
-# Uso: deploy.sh <staging|production> <tag-da-imagem> [versao-esperada]
-#   tag-da-imagem    sha-<7 hex> ou latest (imagens publicadas pelo CI no GHCR)
-#   versao-esperada  hash completo do commit; se informado, GET /version precisa bater
-#
-# Em caso de falha, o container anterior é restaurado (rollback) e o script sai com erro.
+# Uso: deploy.sh <staging|production> <sha-xxxxxxx|latest> [commit-esperado]
+# Em caso de falha, restaura o container anterior e sai com erro.
 set -euo pipefail
 
 IMAGE_REPO="ghcr.io/it-rsilva/cicd-pipeline-python"
-# A porta é publicada só no IP privado: o Docker ignora o ufw nas portas publicadas.
+# Só no IP privado: o Docker ignora o ufw nas portas publicadas.
 BIND_IP="${BIND_IP:-192.168.56.10}"
-HEALTH_TRIES=30   # 30 tentativas x 2 s = até 1 minuto para a API responder
+HEALTH_TRIES=30   # tentativas a cada 2 s (até 1 min)
 
 log() { echo "[deploy] $*"; }
 fail() { echo "[deploy] ERRO: $*" >&2; exit 1; }
 
-# Resumo visual na execução do GitHub Actions (aba Summary), quando disponível.
 summary() {
   [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
   {
@@ -42,7 +36,6 @@ case "$ENVIRONMENT" in
   *) fail "ambiente inválido: '$ENVIRONMENT' (use staging ou production)" ;;
 esac
 
-# Só aceita os formatos que o CI publica: nada vindo de fora vira comando.
 [[ "$IMAGE_TAG" =~ ^(sha-[0-9a-f]{7}|latest)$ ]] || fail "tag inválida: '$IMAGE_TAG'"
 [[ -z "$EXPECTED_VERSION" || "$EXPECTED_VERSION" =~ ^[0-9a-f]{40}$ ]] || fail "versão esperada inválida"
 
