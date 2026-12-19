@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ---------- Estágio 1: builder ----------
-# Instala as dependências num virtualenv. Ferramentas de build e cache do pip
-# ficam neste estágio e não chegam à imagem final.
+# Instala as dependências num virtualenv. Ferramentas de build, o pip e o seu
+# cache ficam neste estágio e não chegam à imagem final.
 FROM python:3.12-slim AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
@@ -15,7 +15,10 @@ WORKDIR /build
 # Copiar só o requirements primeiro aproveita o cache de camadas:
 # se o código mudar mas as dependências não, esta etapa não roda de novo.
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# Depois de instalar as dependências, o pip sai do virtualenv: ele só é
+# necessário no build e não deve ir para a imagem final (tem CVEs próprias).
+RUN pip install -r requirements.txt \
+    && pip uninstall -y pip
 
 
 # ---------- Estágio 2: runtime ----------
@@ -32,9 +35,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # A imagem base pode estar atrasada em relação aos patches de segurança do
 # Debian. Atualizar aqui garante as correções já publicadas (libc, openssl...).
+# O pip da imagem base também sai: a aplicação não instala nada em produção.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && /usr/local/bin/python -m pip uninstall -y pip
 
 # Usuário sem privilégios: se a aplicação for comprometida, o invasor
 # não tem acesso de root dentro do container.
