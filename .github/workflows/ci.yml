@@ -57,6 +57,35 @@ jobs:
       - name: Pytest
         run: pytest
 
+  # Lint da infraestrutura: workflows, script de deploy e playbooks do Ansible.
+  infra-lint:
+    name: Lint de infraestrutura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Imagem oficial do actionlint (já traz o shellcheck para os blocos run).
+      # Lê o rótulo do runner da VM em .github/actionlint.yaml.
+      - name: Workflows (actionlint)
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+
+      - name: Script de deploy (shellcheck)
+        run: shellcheck --severity=style infra/deploy/deploy.sh
+
+      # O pacote ansible atual exige Python 3.13 (a API continua em 3.12).
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-infra.txt
+
+      - name: Instalar ansible-lint
+        run: pip install -r requirements-infra.txt
+
+      - name: Playbooks (ansible-lint)
+        working-directory: infra/ansible
+        run: ansible-lint
+
   build:
     name: Build, scan e publicação (GHCR)
     runs-on: ubuntu-latest
@@ -114,7 +143,28 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-      # 3) Só chegamos aqui se o scan passou. Publica apenas em push na main;
+      # 3) Teste de fumaça: o scan garante que a imagem é segura, este passo
+      #    garante que ela FUNCIONA. Sobe o container com as mesmas proteções
+      #    do deploy e confere /health e a versão gravada na imagem.
+      - name: Teste de fumaça da imagem
+        env:
+          IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          EXPECTED: '{"version":"${{ github.sha }}"}'
+        run: |
+          docker run -d --name smoke -p 127.0.0.1:8000:8000 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            "$IMAGE"
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && break
+            sleep 1
+          done
+          echo
+          actual="$(curl -fsS http://127.0.0.1:8000/version)"
+          echo "versão no ar: $actual"
+          docker rm -f smoke >/dev/null
+          [ "$actual" = "$EXPECTED" ] || { echo "::error::versão diferente da esperada: $EXPECTED"; exit 1; }
+
+      # 4) Só chegamos aqui se o scan e o teste de fumaça passaram. Publica apenas em push na main;
       #    em pull request o job termina sem publicar nada.
       - name: Login no GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -126,11 +176,20 @@ jobs:
 
       # Publica a MESMA imagem que o Trivy escaneou (já está no Docker do runner),
       # sem construir de novo: o que foi verificado é o que vai para o registry.
+      # Até 3 tentativas por tag: o GHCR às vezes derruba a conexão no meio.
       - name: Publicar imagem no GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           echo "$TAGS" | while read -r tag; do
-            docker push "$tag"
+            for attempt in 1 2 3; do
+              docker push "$tag" && break
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error::falha ao publicar $tag após 3 tentativas"
+                exit 1
+              fi
+              echo "::warning::falha ao publicar $tag (tentativa $attempt), tentando de novo em 15 s"
+              sleep 15
+            done
           done
