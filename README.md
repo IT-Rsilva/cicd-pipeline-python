@@ -101,11 +101,15 @@ Roda em pull requests, em push na `main` e em tags `v*`.
 |---|---|
 | `lint` | `ruff check .` |
 | `test` | `pytest` com cobertura |
-| `infra-lint` | `actionlint`, `shellcheck` e `ansible-lint` |
 | `build` | Build, scan do Trivy (reprova `HIGH`/`CRITICAL`, relatório na aba Security) e teste de fumaça; em push na `main` ou tag, publica no GHCR e assina procedência e SBOM |
 | `release` | Em tags `v*`, cria a Release |
 
-O [`codeql.yml`](.github/workflows/codeql.yml) analisa o código Python e os workflows.
+O CI não depende do CD nem da infraestrutura e pode ser reaproveitado sozinho (veja o
+[Playbook](docs/PLAYBOOK.md)). Os demais workflows:
+
+- [`codeql.yml`](.github/workflows/codeql.yml): análise estática do código Python e dos workflows.
+- [`infra-lint.yml`](.github/workflows/infra-lint.yml): `actionlint`, `shellcheck` e `ansible-lint`
+  na infraestrutura deste repositório.
 
 ### CD ([`cd.yml`](.github/workflows/cd.yml))
 
@@ -155,8 +159,8 @@ vagrant up
 
 ## Reutilizar em outros projetos
 
-O [Playbook de reaproveitamento](docs/PLAYBOOK.md) explica como levar este pipeline para outro
-projeto: formas de reaproveitar, o que adaptar por linguagem, as configurações do GitHub que não
+O [Playbook de reaproveitamento](docs/PLAYBOOK.md) explica como levar **só o CI** para outro
+projeto: quais arquivos copiar, o que adaptar por linguagem, as configurações do GitHub que não
 vêm na cópia e um checklist de adoção.
 
 ## Estrutura
@@ -164,7 +168,7 @@ vêm na cópia e um checklist de adoção.
 ```
 cicd-pipeline-python/
 ├── .github/
-│   ├── workflows/          # ci.yml, cd.yml, codeql.yml
+│   ├── workflows/          # ci.yml, cd.yml, codeql.yml, infra-lint.yml
 │   ├── actionlint.yaml
 │   └── dependabot.yml
 ├── app/                    # API FastAPI
