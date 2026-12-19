@@ -90,10 +90,11 @@ jobs:
     name: Build, scan e publicação (GHCR)
     runs-on: ubuntu-latest
     needs: [lint, test]
-    # Só este job pode escrever no GHCR; os demais continuam só com leitura.
+    # Só este job pode escrever no GHCR e na aba Security; os demais só leem.
     permissions:
       contents: read
       packages: write
+      security-events: write
     steps:
       - uses: actions/checkout@v7
 
@@ -129,12 +130,33 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # 2) Scan de vulnerabilidades. Falha o job se achar HIGH ou CRITICAL.
-      #    Fixada pelo hash do commit (v0.36.0): action de segurança de terceiros
+      # 2) Scan de vulnerabilidades com o Trivy, em duas partes.
+      #    Fixado pelo hash do commit (v0.36.0): action de segurança de terceiros
       #    não deve depender de uma tag que pode ser reapontada.
       #    ignore-unfixed ignora falhas que ainda não têm correção publicada,
       #    pois não há o que fazer a respeito além de esperar o fornecedor.
+      #
+      #    2a) Relatório SARIF para a aba Security. Não reprova nada aqui, para
+      #        o relatório ser enviado justamente quando houver problemas.
+      - name: Scan da imagem para a aba Security (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Enviar o relatório para a aba Security
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-imagem
+
+      #    2b) A checagem que reprova: falha o job se houver HIGH ou CRITICAL.
       - name: Scan da imagem (Trivy)
+        id: scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
@@ -147,6 +169,7 @@ jobs:
       #    garante que ela FUNCIONA. Sobe o container com as mesmas proteções
       #    do deploy e confere /health e a versão gravada na imagem.
       - name: Teste de fumaça da imagem
+        id: smoke
         env:
           IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
           EXPECTED: '{"version":"${{ github.sha }}"}'
@@ -178,6 +201,7 @@ jobs:
       # sem construir de novo: o que foi verificado é o que vai para o registry.
       # Até 3 tentativas por tag: o GHCR às vezes derruba a conexão no meio.
       - name: Publicar imagem no GHCR
+        id: publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
@@ -193,3 +217,27 @@ jobs:
               sleep 15
             done
           done
+
+      # Resumo visual da execução (aba Summary). Roda mesmo se algo falhou.
+      - name: Resumo
+        if: always()
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          SCAN: ${{ steps.scan.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PUBLISH: ${{ steps.publish.outcome }}
+        run: |
+          icon() { case "$1" in success) echo "✅ ok" ;; failure) echo "❌ falhou" ;; skipped|"") echo "⏭️ não executado" ;; *) echo "$1" ;; esac; }
+          if [ "$PUBLISH" = "skipped" ] || [ -z "$PUBLISH" ]; then published="⏭️ não (só em push na main)"; else published="$(icon "$PUBLISH")"; fi
+          {
+            echo "## Imagem Docker"
+            echo
+            echo "| Etapa | Resultado |"
+            echo "|---|---|"
+            echo "| Scan de vulnerabilidades (Trivy, HIGH/CRITICAL) | $(icon "$SCAN") |"
+            echo "| Teste de fumaça (\`/health\` e \`/version\`) | $(icon "$SMOKE") |"
+            echo "| Publicação no GHCR | $published |"
+            echo
+            echo "**Tags:**"
+            echo "$TAGS" | while read -r tag; do echo "- \`$tag\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"

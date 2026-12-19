@@ -16,6 +16,22 @@ HEALTH_TRIES=30   # 30 tentativas x 2 s = até 1 minuto para a API responder
 log() { echo "[deploy] $*"; }
 fail() { echo "[deploy] ERRO: $*" >&2; exit 1; }
 
+# Resumo visual na execução do GitHub Actions (aba Summary), quando disponível.
+summary() {
+  [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
+  {
+    echo "## Deploy em \`$ENVIRONMENT\`"
+    echo
+    echo "| Item | Valor |"
+    echo "|---|---|"
+    echo "| Resultado | $1 |"
+    echo "| Imagem | \`$IMAGE\` |"
+    echo "| Versão anterior | \`${PREVIOUS_IMAGE:-nenhuma}\` |"
+    echo "| URL | $URL |"
+    [[ -z "${2:-}" ]] || echo "| Detalhe | $2 |"
+  } >> "$GITHUB_STEP_SUMMARY"
+}
+
 ENVIRONMENT="${1:-}"
 IMAGE_TAG="${2:-}"
 EXPECTED_VERSION="${3:-}"
@@ -80,6 +96,7 @@ fi
 
 if [[ -z "$problem" ]]; then
   log "OK: $IMAGE no ar em $URL"
+  summary "✅ no ar"
   docker image prune -f >/dev/null
   exit 0
 fi
@@ -94,10 +111,13 @@ if [[ -n "$PREVIOUS_IMAGE" ]]; then
   run_container "$PREVIOUS_IMAGE"
   if healthy; then
     log "rollback concluído: $PREVIOUS_IMAGE de volta no ar"
+    summary "❌ falhou, ↩️ rollback concluído" "$problem"
   else
     log "ATENÇÃO: o rollback também não respondeu ao health check"
+    summary "❌ falhou, ⚠️ rollback sem resposta" "$problem"
   fi
 else
   log "não havia versão anterior para restaurar"
+  summary "❌ falhou, sem versão anterior" "$problem"
 fi
 exit 1
