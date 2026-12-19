@@ -1,0 +1,42 @@
+name: Infra lint
+
+# Lint da infraestrutura deste repositório (CD e VM). Independente do CI da aplicação:
+# quem reaproveita só o CI não precisa deste workflow.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-lint-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  infra-lint:
+    name: Lint de infraestrutura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Workflows (actionlint)
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+
+      - name: Script de deploy (shellcheck)
+        run: shellcheck --severity=style infra/deploy/deploy.sh
+
+      # O pacote ansible atual exige Python 3.13.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-infra.txt
+
+      - name: Instalar ansible-lint
+        run: pip install -r requirements-infra.txt
+
+      - name: Playbooks (ansible-lint)
+        working-directory: infra/ansible
+        run: ansible-lint
